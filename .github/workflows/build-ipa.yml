@@ -1,0 +1,56 @@
+# 放到仓库的 .github/workflows/build-ipa.yml
+# 推送到 GitHub 后，在 Actions 页面手动 Run workflow，几分钟后下载 Reloc-ipa 产物（未签名 IPA）
+
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -target Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" 2>&1 | tail -n 40
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find . -type d -name "Reloc.app" -path "*Release-iphoneos*" | head -n 1)
+          echo "found: $APP_PATH"
+          test -n "$APP_PATH"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/Reloc.app
+          cd build
+          zip -qry Reloc-1.0.7.ipa Payload
+          ls -lh Reloc-1.0.7.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-ipa
+          path: build/Reloc-1.0.7.ipa
+          if-no-files-found: error
